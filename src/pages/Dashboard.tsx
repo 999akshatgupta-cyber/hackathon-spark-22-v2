@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { teamsAPI } from "@/lib/api";
 import { Navbar } from "@/components/Navbar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -8,10 +8,12 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 
 interface Team {
-  id: string;
+  _id: string;
   name: string;
   domain: string;
   score: number;
+  members: string[];
+  createdAt: string;
 }
 
 const Dashboard = () => {
@@ -19,6 +21,17 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(true);
   const { user, isOrganizer } = useAuth();
   const navigate = useNavigate();
+
+  const fetchTeams = async () => {
+    try {
+      const data = await teamsAPI.getTeams();
+      setTeams(data);
+    } catch (error) {
+      console.error('Failed to fetch teams:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!user) {
@@ -28,41 +41,11 @@ const Dashboard = () => {
 
     fetchTeams();
 
-    const channel = supabase
-      .channel("teams_changes")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "teams",
-        },
-        () => {
-          fetchTeams();
-        }
-      )
-      .subscribe();
+    // Set up polling for real-time updates (every 5 seconds)
+    const interval = setInterval(fetchTeams, 5000);
 
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return () => clearInterval(interval);
   }, [user, navigate]);
-
-  const fetchTeams = async () => {
-    try {
-      const { data, error } = await supabase
-        .from("teams")
-        .select("*")
-        .order("score", { ascending: false });
-
-      if (error) throw error;
-      setTeams(data || []);
-    } catch (error) {
-      console.error("Error fetching teams:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const getDomainColor = (domain: string) => {
     switch (domain) {
@@ -108,7 +91,7 @@ const Dashboard = () => {
           <div className="grid gap-4">
             {teams.map((team, index) => (
               <Card
-                key={team.id}
+                key={team._id}
                 className={`glass-card border-border/50 transition-all hover:scale-[1.02] ${
                   index === 0 ? "border-primary glow-primary" : ""
                 }`}
